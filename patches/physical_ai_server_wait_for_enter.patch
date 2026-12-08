@@ -1,0 +1,68 @@
+diff --git a/physical_ai_server/physical_ai_server/data_processing/data_manager.py b/physical_ai_server/physical_ai_server/data_processing/data_manager.py
+index 4de2374..15cf5f5 100644
+--- a/physical_ai_server/physical_ai_server/data_processing/data_manager.py
++++ b/physical_ai_server/physical_ai_server/data_processing/data_manager.py
+@@ -115,7 +115,7 @@ class DataManager:
+         if self._status == 'warmup':
+             self._current_task = 0
+             self._current_scenario_number = 0
+-            if not self._check_time(self._task_info.warmup_time_s, 'run'):
++            if not self._check_time(self._task_info.warmup_time_s, 'wait'):
+                 return self.RECORDING
+ 
+         elif self._status == 'run':
+@@ -169,9 +169,14 @@ class DataManager:
+                 if not self._check_time(self.SKIP_TIME, 'run'):
+                     return self.RECORDING
+             else:
+-                if not self._check_time(self._task_info.reset_time_s, 'run'):
++                if not self._check_time(self._task_info.reset_time_s, 'wait'):
+                     return self.RECORDING
+ 
++        elif self._status == 'wait':
++            # ornament: wait until Enter (MOVE_TO_NEXT) starts the episode
++            self._proceed_time = 0
++            return self.RECORDING
++
+         elif self._status == 'skip_task':
+             if not self._check_time(self.SKIP_TIME, 'run'):
+                 return self.RECORDING
+@@ -249,6 +254,13 @@ class DataManager:
+         ]
+         return frame
+ 
++    def start_from_wait(self):
++        if self._status == 'wait':
++            self._status = 'run'
++            self._start_time_s = 0
++            return True
++        return False
++
+     def record_early_save(self):
+         if self._lerobot_dataset.episode_buffer is not None:
+             self._status = 'save'
+@@ -285,6 +297,9 @@ class DataManager:
+         elif self._status == 'run':
+             current_status.phase = TaskStatus.RECORDING
+             current_status.total_time = int(self._task_info.episode_time_s)
++        elif self._status == 'wait':
++            current_status.phase = TaskStatus.WARMING_UP
++            current_status.total_time = int(0)
+         elif self._status == 'reset':
+             current_status.phase = TaskStatus.RESETTING
+             current_status.total_time = int(self._task_info.reset_time_s)
+diff --git a/physical_ai_server/physical_ai_server/physical_ai_server.py b/physical_ai_server/physical_ai_server/physical_ai_server.py
+index f05e0cc..0ec8715 100644
+--- a/physical_ai_server/physical_ai_server/physical_ai_server.py
++++ b/physical_ai_server/physical_ai_server/physical_ai_server.py
+@@ -821,6 +821,10 @@ class PhysicalAIServer(Node):
+ 
+                     elif request.command == SendCommand.Request.MOVE_TO_NEXT:
+                         self.get_logger().info('Moving to next episode')
++                        if self.data_manager.start_from_wait():
++                            response.success = True
++                            response.message = 'Episode started'
++                            return response
+                         if len(request.task_info.task_instruction) > 1:
+                             self.data_manager.record_next_episode()
+                         else:
